@@ -24,6 +24,7 @@ import (
 	"encoding/xml"
 	"errors"
 	"fmt"
+	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -499,6 +500,18 @@ func (s *Session) negotiatePC(ctx context.Context, jSess *j.Session, sctpBridge 
 	// reception of other participants' SSRCs on the same m=video section.
 	pcConfig := jSess.IceConfig()
 	pcConfig.SDPSemantics = webrtc.SDPSemanticsPlanB
+
+	// WireTurn fork: on networks that block UDP to the TURN port / JVB media
+	// (e.g. TSPU-filtered WiFi), force ICE/media over the TURNS-TCP relay the
+	// JVB advertises via extdisco (turns:...:5349?transport=tcp). We keep ALL
+	// ICE servers (pcConfig already carries them from IceConfig) and only pin
+	// the policy to Relay so no host/srflx UDP pair can be nominated. Gated on
+	// an env var set by the WireTurn launcher per-profile; default behaviour
+	// (unset) is unchanged upstream policy=All.
+	if os.Getenv("OLCRTC_FORCE_RELAY") == "1" {
+		pcConfig.ICETransportPolicy = webrtc.ICETransportPolicyRelay
+		logger.Infof("jitsi: OLCRTC_FORCE_RELAY=1 -> ICETransportPolicyRelay (all ICE servers kept)")
+	}
 
 	pc, err := api.NewPeerConnection(pcConfig)
 	if err != nil {
